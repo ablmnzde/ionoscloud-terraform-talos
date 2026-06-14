@@ -1,0 +1,33 @@
+### Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+tfplan
+
+### Terragrunt
+.terragrunt-cache/
+
+### Local variables and env
+*.tfvars
+*.tfvars.json
+.env
+.envrc
+
+### Generated helper output
+.generated/
+
+### Archives and local exports
+*.zip
+*.iso
+
+### Python and shell helpers
+__pycache__/
+.venv/
+
+### OS/editor noise
+.DS_Store

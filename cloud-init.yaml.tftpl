@@ -1,0 +1,79 @@
+#cloud-config
+
+package_update: true
+package_upgrade: false
+package_reboot_if_required: false
+ssh_pwauth: true
+disable_root: false
+
+%{ if manage_network ~}
+bootcmd:
+  - |
+    cat >/etc/netplan/50-cloud-init.yaml <<'EOF'
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+%{ if configure_public ~}
+        ${public_iface}:
+%{ if public_mac != null ~}
+          match:
+            macaddress: "${public_mac}"
+%{ endif ~}
+          set-name: ${public_iface}
+          dhcp4: true
+          dhcp6: true
+%{ endif ~}
+        ${private_iface}:
+%{ if private_mac != null ~}
+          match:
+            macaddress: "${private_mac}"
+%{ endif ~}
+          set-name: ${private_iface}
+          dhcp4: false
+          dhcp6: false
+          addresses:
+            - ${private_ip_cidr}
+%{ if gateway_ip != null ~}
+          routes:
+            - to: default
+              via: ${gateway_ip}
+%{ endif ~}
+%{ if length(nameservers) > 0 ~}
+          nameservers:
+            addresses:
+%{ for ns in nameservers ~}
+              - ${ns}
+%{ endfor ~}
+%{ endif ~}
+    EOF
+  - chmod 600 /etc/netplan/50-cloud-init.yaml
+  - netplan generate
+  - netplan apply
+%{ endif ~}
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-ionos-talos.conf
+    permissions: "0644"
+    content: |
+      Port ${ssh_port}
+      PasswordAuthentication yes
+      PermitRootLogin yes
+
+packages:
+  - apt-transport-https
+  - ca-certificates
+  - curl
+  - gnupg-agent
+  - kexec-tools
+
+hostname: ${fqdn}
+fqdn: ${fqdn}
+
+%{ if length(cloud_init_runcmd) > 0 ~}
+runcmd:
+  - systemctl restart ssh
+%{ for cmd in cloud_init_runcmd ~}
+  - ${cmd}
+%{ endfor ~}
+%{ endif ~}
