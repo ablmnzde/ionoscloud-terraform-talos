@@ -15,16 +15,20 @@ This repository is prepared as a neutral export of the Talos PoC work:
 
 ## Repository Layout
 
-- `main.tf`, `variables.tf`, `locals.tf`, `outputs.tf`, `data.tf`, `versions.tf`
-  : root Terraform module
-- `cloud-init.yaml.tftpl`
-  : Ubuntu bootstrap cloud-init template
-- `examples/basic`
-  : minimal example using the root module
-- `docs`
-  : operator-oriented notes and experiment outcomes
-- `scripts`
-  : helper scripts for worker config rendering and bootstrap experiments
+Infrastructure roles with stable interfaces are extracted into dedicated Terraform modules:
+
+- `modules/ionoscloud-bastion`
+- `modules/ionoscloud-nat-gateway`
+- `modules/ionoscloud-network-load-balancer`
+- `modules/ionoscloud-talos-node`
+
+Additional repository structure:
+
+- `main.tf`, `variables.tf`, `locals.tf`, `outputs.tf`, `data.tf`, `versions.tf`: root Terraform module
+- `cloud-init.yaml.tftpl`: Ubuntu bootstrap cloud-init template
+- `examples/basic`: minimal example using the root module
+- `docs`: operator-oriented notes and experiment outcomes
+- `scripts`: helper scripts for worker config rendering and bootstrap experiments
 
 ## Quick Start
 

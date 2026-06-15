@@ -10,12 +10,12 @@ output "private_lan_id" {
 
 output "bastion_public_ip" {
   description = "Public IPv4 assigned to the bastion public NIC."
-  value       = try(one(ionoscloud_server.bastion.nic[0].ips), null)
+  value       = module.bastion.public_ip
 }
 
 output "bastion_private_ip" {
   description = "Private IPv4 assigned to the bastion private NIC."
-  value       = var.bastion_server.ip
+  value       = module.bastion.private_ip
 }
 
 output "control_plane_private_ip" {
@@ -44,12 +44,12 @@ output "k8s_api_nlb_public_ip" {
 
 output "nat_gateway_private_ip" {
   description = "Private IP exposed by the optional NAT gateway."
-  value       = var.create_nat_gateway ? var.nat_gateway_private_ip : null
+  value       = module.nat_gateway.private_ip
 }
 
 output "nat_gateway_public_ip" {
   description = "Public IP assigned to the optional NAT gateway."
-  value       = var.create_nat_gateway ? ionoscloud_ipblock.talos_natgateway_public[0].ips[0] : null
+  value       = module.nat_gateway.public_ip
 }
 
 output "ingress_nlb_public_ip" {

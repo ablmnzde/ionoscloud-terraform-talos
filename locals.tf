@@ -84,10 +84,10 @@ locals {
   create_public_ipblock = var.create_public_ipblock || var.create_k8s_api_nlb
 
   k8s_api_nlb_private_ip = "${cidrhost(var.private_lan_cidr, 100)}/24"
-  k8s_api_nlb_public_ip  = local.create_public_ipblock ? ionoscloud_ipblock.talos_public[0].ips[0] : null
+  k8s_api_nlb_public_ip  = var.create_k8s_api_nlb ? try(module.k8s_api_nlb.public_ips[0], null) : null
   ingress_nlb_private_ip = "${cidrhost(var.private_lan_cidr, 101)}/24"
   ingress_nlb_target_ips = [for server in var.worker_servers : server.ip]
-  ingress_nlb_public_ip  = var.create_ingress_nlb ? ionoscloud_ipblock.talos_ingress_public[0].ips[0] : null
+  ingress_nlb_public_ip  = var.create_ingress_nlb ? try(module.ingress_nlb.public_ips[0], null) : null
 
   worker_storage_disks_by_name = var.create_worker_storage_disks ? {
     for server in var.worker_servers : server.name => {

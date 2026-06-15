@@ -23,30 +23,6 @@ resource "ionoscloud_lan" "pxe" {
   public        = false
 }
 
-resource "ionoscloud_ipblock" "talos_public" {
-  count = local.create_public_ipblock ? 1 : 0
-
-  location = var.dc_location
-  size     = var.public_ipblock_size
-  name     = local.public_ipblock_name
-}
-
-resource "ionoscloud_ipblock" "talos_natgateway_public" {
-  count = var.create_nat_gateway ? 1 : 0
-
-  location = var.dc_location
-  size     = var.nat_gateway_ipblock_size
-  name     = local.nat_gateway_ipblock_name
-}
-
-resource "ionoscloud_ipblock" "talos_ingress_public" {
-  count = var.create_ingress_nlb ? 1 : 0
-
-  location = var.dc_location
-  size     = var.ingress_public_ipblock_size
-  name     = local.ingress_ipblock_name
-}
-
 resource "random_password" "server_password" {
   length  = 16
   special = false
@@ -69,91 +45,43 @@ resource "terraform_data" "worker_cloud_init" {
   input = each.value
 }
 
-resource "ionoscloud_server" "bastion" {
-  name              = var.bastion_server.name
-  hostname          = var.bastion_server.name
-  datacenter_id     = ionoscloud_datacenter.talos.id
-  cores             = var.bastion_server.cpu_cores
-  ram               = var.bastion_server.memory
-  availability_zone = "AUTO"
-  cpu_family        = var.cpu_family
-  image_name        = data.ionoscloud_image.ubuntu_24_04.name
-  image_password    = random_password.server_password.result
-  ssh_keys          = local.ssh_public_key_paths
+module "bastion" {
+  source = "./modules/ionoscloud-bastion"
 
-  volume {
-    name      = "${var.bastion_server.name}-boot"
-    size      = var.bastion_server.volume_size
-    disk_type = var.default_volume_type
-    user_data = local.bastion_user_data
-  }
-
-  nic {
-    name            = "${var.bastion_server.name}-public"
-    lan             = ionoscloud_lan.public.id
-    dhcp            = true
-    firewall_active = false
-  }
-
-  lifecycle {
-    ignore_changes = [
-      image_name,
-      image_password,
-      volume.0.user_data,
-      ssh_keys,
-      cpu_family,
-    ]
-  }
+  name           = var.bastion_server.name
+  datacenter_id  = ionoscloud_datacenter.talos.id
+  public_lan_id  = ionoscloud_lan.public.id
+  private_lan_id = ionoscloud_lan.private.id
+  pxe_lan_id     = var.create_pxe_lan ? ionoscloud_lan.pxe[0].id : null
+  private_ip     = var.bastion_server.ip
+  private_mac    = var.bastion_server.private_mac
+  pxe_ip         = var.pxe_bastion_ip
+  pxe_mac        = var.pxe_bastion_mac
+  create_pxe_nic = var.create_pxe_lan
+  cores          = var.bastion_server.cpu_cores
+  ram            = var.bastion_server.memory
+  cpu_family     = var.cpu_family
+  image_name     = data.ionoscloud_image.ubuntu_24_04.name
+  image_password = random_password.server_password.result
+  ssh_keys       = local.ssh_public_key_paths
+  volume_size    = var.bastion_server.volume_size
+  disk_type      = var.default_volume_type
+  user_data      = local.bastion_user_data
 }
 
-resource "ionoscloud_nic" "bastion_private" {
-  datacenter_id   = ionoscloud_datacenter.talos.id
-  server_id       = ionoscloud_server.bastion.id
-  lan             = ionoscloud_lan.private.id
-  name            = "${var.bastion_server.name}-private"
-  mac             = var.bastion_server.private_mac
-  dhcp            = false
-  ips             = [var.bastion_server.ip]
-  firewall_active = false
-}
+module "nat_gateway" {
+  source = "./modules/ionoscloud-nat-gateway"
 
-resource "ionoscloud_nic" "bastion_pxe" {
-  count = var.create_pxe_lan ? 1 : 0
-
-  datacenter_id   = ionoscloud_datacenter.talos.id
-  server_id       = ionoscloud_server.bastion.id
-  lan             = ionoscloud_lan.pxe[0].id
-  name            = "${var.bastion_server.name}-pxe"
-  mac             = var.pxe_bastion_mac
-  dhcp            = false
-  ips             = [var.pxe_bastion_ip]
-  firewall_active = false
-}
-
-resource "ionoscloud_natgateway" "talos" {
-  count = var.create_nat_gateway ? 1 : 0
-
-  datacenter_id = ionoscloud_datacenter.talos.id
-  name          = var.nat_gateway_name
-  public_ips    = [ionoscloud_ipblock.talos_natgateway_public[0].ips[0]]
-
-  lans {
-    id          = ionoscloud_lan.private.id
-    gateway_ips = ["${var.nat_gateway_private_ip}/${split("/", var.private_lan_cidr)[1]}"]
-  }
-}
-
-resource "ionoscloud_natgateway_rule" "snat_any" {
-  count = var.create_nat_gateway ? 1 : 0
-
-  datacenter_id = ionoscloud_datacenter.talos.id
-  natgateway_id = ionoscloud_natgateway.talos[0].id
-  name          = "snat-any"
-  type          = "SNAT"
-  protocol      = "ALL"
-  source_subnet = var.private_lan_cidr
-  public_ip     = ionoscloud_ipblock.talos_natgateway_public[0].ips[0]
-  target_subnet = var.nat_gateway_target_subnet
+  enabled             = var.create_nat_gateway
+  datacenter_id       = ionoscloud_datacenter.talos.id
+  location            = var.dc_location
+  name                = var.nat_gateway_name
+  public_ipblock_name = local.nat_gateway_ipblock_name
+  public_ipblock_size = var.nat_gateway_ipblock_size
+  private_lan_id      = ionoscloud_lan.private.id
+  private_gateway_ip  = var.nat_gateway_private_ip
+  private_lan_cidr    = var.private_lan_cidr
+  target_subnet       = var.nat_gateway_target_subnet
 }
 
 module "control_plane" {
@@ -230,104 +158,71 @@ resource "ionoscloud_nic" "worker_pxe" {
   firewall_active = false
 }
 
-resource "ionoscloud_networkloadbalancer" "k8s_api" {
-  count = var.create_k8s_api_nlb ? 1 : 0
+module "k8s_api_nlb" {
+  source = "./modules/ionoscloud-network-load-balancer"
 
-  datacenter_id  = ionoscloud_datacenter.talos.id
-  name           = "${var.dc_name} Kubernetes API"
-  listener_lan   = ionoscloud_lan.public.id
-  target_lan     = ionoscloud_lan.private.id
-  ips            = local.k8s_api_nlb_public_ip == null ? null : [local.k8s_api_nlb_public_ip]
-  lb_private_ips = [local.k8s_api_nlb_private_ip]
+  enabled               = var.create_k8s_api_nlb
+  datacenter_id         = ionoscloud_datacenter.talos.id
+  location              = var.dc_location
+  name                  = "${var.dc_name} Kubernetes API"
+  listener_lan_id       = ionoscloud_lan.public.id
+  target_lan_id         = ionoscloud_lan.private.id
+  create_public_ipblock = local.create_public_ipblock
+  public_ipblock_name   = local.public_ipblock_name
+  public_ipblock_size   = var.public_ipblock_size
+  private_ips           = [local.k8s_api_nlb_private_ip]
+  forwarding_rules = [{
+    name          = "kubernetes-api"
+    algorithm     = "ROUND_ROBIN"
+    protocol      = "TCP"
+    listener_ip   = local.k8s_api_nlb_public_ip
+    listener_port = 6443
+    targets = [{
+      ip   = var.control_plane_server.ip
+      port = 6443
+    }]
+  }]
 }
 
-resource "ionoscloud_networkloadbalancer_forwardingrule" "k8s_api" {
-  count = var.create_k8s_api_nlb ? 1 : 0
+module "ingress_nlb" {
+  source = "./modules/ionoscloud-network-load-balancer"
 
-  datacenter_id          = ionoscloud_datacenter.talos.id
-  networkloadbalancer_id = ionoscloud_networkloadbalancer.k8s_api[0].id
-  name                   = "kubernetes-api"
-  algorithm              = "ROUND_ROBIN"
-  protocol               = "TCP"
-  listener_ip            = local.k8s_api_nlb_public_ip
-  listener_port          = 6443
-
-  targets {
-    ip     = var.control_plane_server.ip
-    port   = 6443
-    weight = 1
-
-    health_check {
-      check          = true
-      check_interval = 2000
-      maintenance    = false
+  enabled               = var.create_ingress_nlb
+  datacenter_id         = ionoscloud_datacenter.talos.id
+  location              = var.dc_location
+  name                  = var.ingress_nlb_name
+  listener_lan_id       = ionoscloud_lan.public.id
+  target_lan_id         = ionoscloud_lan.private.id
+  create_public_ipblock = var.create_ingress_nlb
+  public_ipblock_name   = local.ingress_ipblock_name
+  public_ipblock_size   = var.ingress_public_ipblock_size
+  private_ips           = [local.ingress_nlb_private_ip]
+  forwarding_rules = [
+    {
+      name          = "ingress-http"
+      algorithm     = "ROUND_ROBIN"
+      protocol      = "TCP"
+      listener_ip   = local.ingress_nlb_public_ip
+      listener_port = 80
+      targets = [
+        for ip in local.ingress_nlb_target_ips : {
+          ip   = ip
+          port = var.ingress_http_target_port
+        }
+      ]
+    },
+    {
+      name          = "ingress-https"
+      algorithm     = "ROUND_ROBIN"
+      protocol      = "TCP"
+      listener_ip   = local.ingress_nlb_public_ip
+      listener_port = 443
+      targets = [
+        for ip in local.ingress_nlb_target_ips : {
+          ip   = ip
+          port = var.ingress_https_target_port
+        }
+      ]
     }
-  }
-}
-
-resource "ionoscloud_networkloadbalancer" "ingress" {
-  count = var.create_ingress_nlb ? 1 : 0
-
-  datacenter_id  = ionoscloud_datacenter.talos.id
-  name           = var.ingress_nlb_name
-  listener_lan   = ionoscloud_lan.public.id
-  target_lan     = ionoscloud_lan.private.id
-  ips            = [local.ingress_nlb_public_ip]
-  lb_private_ips = [local.ingress_nlb_private_ip]
-}
-
-resource "ionoscloud_networkloadbalancer_forwardingrule" "ingress_http" {
-  count = var.create_ingress_nlb ? 1 : 0
-
-  datacenter_id          = ionoscloud_datacenter.talos.id
-  networkloadbalancer_id = ionoscloud_networkloadbalancer.ingress[0].id
-  name                   = "ingress-http"
-  algorithm              = "ROUND_ROBIN"
-  protocol               = "TCP"
-  listener_ip            = local.ingress_nlb_public_ip
-  listener_port          = 80
-
-  dynamic "targets" {
-    for_each = local.ingress_nlb_target_ips
-
-    content {
-      ip     = targets.value
-      port   = var.ingress_http_target_port
-      weight = 1
-
-      health_check {
-        check          = true
-        check_interval = 2000
-        maintenance    = false
-      }
-    }
-  }
-}
-
-resource "ionoscloud_networkloadbalancer_forwardingrule" "ingress_https" {
-  count = var.create_ingress_nlb ? 1 : 0
-
-  datacenter_id          = ionoscloud_datacenter.talos.id
-  networkloadbalancer_id = ionoscloud_networkloadbalancer.ingress[0].id
-  name                   = "ingress-https"
-  algorithm              = "ROUND_ROBIN"
-  protocol               = "TCP"
-  listener_ip            = local.ingress_nlb_public_ip
-  listener_port          = 443
-
-  dynamic "targets" {
-    for_each = local.ingress_nlb_target_ips
-
-    content {
-      ip     = targets.value
-      port   = var.ingress_https_target_port
-      weight = 1
-
-      health_check {
-        check          = true
-        check_interval = 2000
-        maintenance    = false
-      }
-    }
-  }
+  ]
 }
